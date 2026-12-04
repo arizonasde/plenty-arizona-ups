@@ -118,6 +118,9 @@ class UpsRequestBuilder
                     'OriginCountryCode' => strtoupper($pos['herkunft']),
                 ];
             }
+            if (!empty($cfg['senderEori'])) {
+                $anfrage['ShipmentRequest']['Shipment']['Shipper']['TaxIdentificationNumber'] = $cfg['senderEori'];
+            }
             $anfrage['ShipmentRequest']['Shipment']['ShipmentServiceOptions'] = [
                 'InternationalForms' => [
                     'FormType' => '01',

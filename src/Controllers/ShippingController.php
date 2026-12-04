@@ -179,6 +179,7 @@ class ShippingController extends Controller
             'senderTown' => $this->wert('senderTown', 'Worms'),
             'senderCountry' => $this->wert('senderCountry', 'DE'),
             'senderPhone' => $this->wert('senderPhone', '062415003701'),
+            'senderEori' => $this->wert('senderEori', ''),
         ];
     }
 
