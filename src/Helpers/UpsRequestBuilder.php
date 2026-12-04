@@ -135,6 +135,6 @@ class UpsRequestBuilder
     private static function kurz($text, int $max): string
     {
         $text = trim(preg_replace('/\s+/', ' ', (string)$text));
-        return function_exists('mb_substr') ? mb_substr($text, 0, $max) : substr($text, 0, $max);
+        return mb_substr($text, 0, $max);
     }
 }

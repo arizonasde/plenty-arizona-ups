@@ -157,25 +157,27 @@ class ShippingController extends Controller
 
     private function einstellungen(): array
     {
-        $p = PluginConfiguration::PLUGIN_NAME . '.';
-        $get = function ($key, $default = '') use ($p) {
-            return trim((string)$this->config->get($p . $key, $default));
-        };
         return [
-            'live' => $get('mode', '0') === '1',
-            'clientId' => $get('clientId'),
-            'clientSecret' => $get('clientSecret'),
-            'accountNumber' => $get('accountNumber', '0B178D'),
-            'serviceCode' => $get('serviceCode', '11'),
-            'description' => $get('description', 'Bekleidung'),
-            'senderName' => $get('senderName', 'ARIZONAS GmbH'),
-            'senderAttention' => $get('senderAttention', 'Versand'),
-            'senderStreet' => $get('senderStreet', 'Im Winkel 7'),
-            'senderPostalCode' => $get('senderPostalCode', '67547'),
-            'senderTown' => $get('senderTown', 'Worms'),
-            'senderCountry' => $get('senderCountry', 'DE'),
-            'senderPhone' => $get('senderPhone', '062415003701'),
+            'live' => $this->wert('mode', '0') === '1',
+            'clientId' => $this->wert('clientId', ''),
+            'clientSecret' => $this->wert('clientSecret', ''),
+            'accountNumber' => $this->wert('accountNumber', '0B178D'),
+            'serviceCode' => $this->wert('serviceCode', '11'),
+            'description' => $this->wert('description', 'Bekleidung'),
+            'senderName' => $this->wert('senderName', 'ARIZONAS GmbH'),
+            'senderAttention' => $this->wert('senderAttention', 'Versand'),
+            'senderStreet' => $this->wert('senderStreet', 'Im Winkel 7'),
+            'senderPostalCode' => $this->wert('senderPostalCode', '67547'),
+            'senderTown' => $this->wert('senderTown', 'Worms'),
+            'senderCountry' => $this->wert('senderCountry', 'DE'),
+            'senderPhone' => $this->wert('senderPhone', '062415003701'),
         ];
+    }
+
+    private function wert(string $key, string $standard): string
+    {
+        $wert = trim((string)$this->config->get(PluginConfiguration::PLUGIN_NAME . '.' . $key, $standard));
+        return $wert === '' ? $standard : $wert;
     }
 
     private function client(array $cfg): UpsClient

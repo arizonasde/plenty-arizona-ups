@@ -30,16 +30,15 @@ class LabelPdf
         $w = $h = $bits = $colorType = $interlace = null;
         $len = strlen($png);
         while ($pos + 8 <= $len) {
-            $n = unpack('N', substr($png, $pos, 4))[1];
+            $n = self::uint32(substr($png, $pos, 4));
             $type = substr($png, $pos + 4, 4);
             $data = substr($png, $pos + 8, $n);
             if ($type === 'IHDR') {
-                $ihdr = unpack('Nw/Nh/Cbits/Cct/Ccm/Cfm/Cil', $data);
-                $w = $ihdr['w'];
-                $h = $ihdr['h'];
-                $bits = $ihdr['bits'];
-                $colorType = $ihdr['ct'];
-                $interlace = $ihdr['il'];
+                $w = self::uint32(substr($data, 0, 4));
+                $h = self::uint32(substr($data, 4, 4));
+                $bits = ord($data[8]);
+                $colorType = ord($data[9]);
+                $interlace = ord($data[12]);
             } elseif ($type === 'PLTE') {
                 $palette = $data;
             } elseif ($type === 'IDAT') {
@@ -107,5 +106,10 @@ class LabelPdf
         }
         $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n" . $xref . "\n%%EOF\n";
         return $pdf;
+    }
+
+    private static function uint32(string $b): int
+    {
+        return (ord($b[0]) << 24) | (ord($b[1]) << 16) | (ord($b[2]) << 8) | ord($b[3]);
     }
 }
