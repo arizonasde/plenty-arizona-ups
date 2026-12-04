@@ -6,7 +6,11 @@ use ArizonaUps\Configuration\PluginConfiguration;
 use ArizonaUps\Helpers\LabelPdf;
 use ArizonaUps\Helpers\UpsClient;
 use ArizonaUps\Helpers\UpsRequestBuilder;
+use Plenty\Modules\Document\Contracts\DocumentRepositoryContract;
+use Plenty\Modules\Item\Item\Contracts\ItemRepositoryContract;
+use Plenty\Modules\Item\Variation\Contracts\VariationRepositoryContract;
 use Plenty\Modules\Order\Contracts\OrderRepositoryContract;
+use Plenty\Modules\Order\Shipping\Countries\Contracts\CountryRepositoryContract;
 use Plenty\Modules\Order\Shipping\Information\Contracts\ShippingInformationRepositoryContract;
 use Plenty\Modules\Order\Shipping\Package\Contracts\OrderShippingPackageRepositoryContract;
 use Plenty\Modules\Plugin\Storage\Contracts\StorageRepositoryContract;
@@ -57,6 +61,7 @@ class ShippingController extends Controller
             try {
                 $order = $this->orderRepository->findOrderById($orderId);
                 $empfaenger = $this->empfaenger($order->deliveryAddress);
+                $positionen = UpsRequestBuilder::brauchtZoll($empfaenger['countryIso2']) ? $this->zollPositionen($order) : [];
                 $pakete = $this->packageRepository->listOrderShippingPackages($orderId);
                 if (!count($pakete)) {
                     throw new \Exception('Auftrag hat kein Paket');
@@ -64,7 +69,7 @@ class ShippingController extends Controller
 
                 $sendungen = [];
                 foreach ($pakete as $paket) {
-                    $anfrage = UpsRequestBuilder::build($cfg, $empfaenger, (int)$paket->weight, (string)$orderId);
+                    $anfrage = UpsRequestBuilder::build($cfg, $empfaenger, (int)$paket->weight, (string)$orderId, $positionen);
                     $antwort = UpsRequestBuilder::parseResponse($ups->ship($anfrage));
                     $nr = $antwort[0]['trackingNumber'];
                     $pdf = LabelPdf::fromPng($antwort[0]['png']);
@@ -78,6 +83,9 @@ class ShippingController extends Controller
                         ['packageNumber' => $nr, 'label' => $datei->key]
                     );
                     $sendungen[] = ['labelUrl' => $datei->key, 'shipmentNumber' => $nr];
+                    if (!empty($antwort[0]['rechnungPdf'])) {
+                        $this->rechnungAblegen($orderId, $antwort[0]['rechnungPdf']);
+                    }
                 }
 
                 $this->shippingInformationRepository->saveShippingInformation([
@@ -208,6 +216,71 @@ class ShippingController extends Controller
             'phone' => (string)$adresse->phone,
             'email' => (string)$adresse->email,
         ];
+    }
+
+    /**
+     * Positionen für die UPS-Handelsrechnung (Nicht-EU): Name, Menge, Bruttopreis, Zolltarif, Herkunftsland.
+     */
+    private function zollPositionen($order): array
+    {
+        /** @var VariationRepositoryContract $variationen */
+        $variationen = pluginApp(VariationRepositoryContract::class);
+        /** @var ItemRepositoryContract $artikel */
+        $artikel = pluginApp(ItemRepositoryContract::class);
+        /** @var CountryRepositoryContract $laender */
+        $laender = pluginApp(CountryRepositoryContract::class);
+
+        $liste = [];
+        foreach ($order->orderItems as $pos) {
+            if ((int)$pos->itemVariationId <= 0 || (float)$pos->quantity <= 0) {
+                continue;
+            }
+            $variation = $variationen->findById((int)$pos->itemVariationId);
+            $item = $artikel->show((int)$variation->itemId, ['producingCountryId', 'customsTariffNumber']);
+            $tarif = trim((string)$variation->customsTariffNumber);
+            if ($tarif === '') {
+                $tarif = trim((string)$item->customsTariffNumber);
+            }
+            $herkunft = (int)$item->producingCountryId > 0
+                ? $laender->findIsoCode((int)$item->producingCountryId, 'iso_code_2')
+                : '';
+            $preis = 0.0;
+            foreach ($pos->amounts as $betrag) {
+                $preis = (float)$betrag->priceGross;
+                break;
+            }
+            $liste[] = [
+                'beschreibung' => (string)$pos->orderItemName,
+                'menge' => (int)$pos->quantity,
+                'einzelpreis' => $preis,
+                'zolltarif' => $tarif,
+                'herkunft' => $herkunft,
+            ];
+        }
+        if (!$liste) {
+            throw new \Exception('Keine Artikelpositionen für die Zollrechnung');
+        }
+        return $liste;
+    }
+
+    /**
+     * Legt die UPS-Handelsrechnung als hochgeladenes Dokument am Auftrag ab (Druck im Lager).
+     */
+    private function rechnungAblegen(int $orderId, string $pdf)
+    {
+        try {
+            /** @var DocumentRepositoryContract $dokumente */
+            $dokumente = pluginApp(DocumentRepositoryContract::class);
+            $dokumente->uploadOrderDocuments($orderId, 'uploaded', [
+                'documents' => [[
+                    'content' => base64_encode($pdf),
+                    'numberWithPrefix' => 'UPS-Zollrechnung ' . $orderId,
+                    'displayDate' => date(\DateTime::W3C),
+                ]],
+            ]);
+        } catch (\Throwable $e) {
+            $this->getLogger(__METHOD__)->error('ArizonaUps::Log.invoiceFailed', ['orderId' => $orderId, 'fehler' => $e->getMessage()]);
+        }
     }
 
     private function auftragsIds(Request $request, $orderIds): array

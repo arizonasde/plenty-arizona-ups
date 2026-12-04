@@ -8,4 +8,4 @@ legt Sendungsnummer und Label (PDF 4×6, aus dem UPS-PNG erzeugt) am Paket ab un
 - Einstellungen: UPS-Zugang, Kundennummer, Service (11 = UPS Standard), Absender
 - Lokale Tests: `php tests/label_pdf_test.php <png> <pdf>`, `tests/ende_zu_ende_test.php` (nur UPS-Testserver)
 
-Offen: Zollrechnung für Nicht-EU (CH, GB) ist nicht eingebaut.
+Nicht-EU (z. B. CH, GB): UPS-Handelsrechnung mit Zolltarifnummer und Herkunftsland aus plenty; das Rechnungs-PDF wird als Dokument „UPS-Zollrechnung“ am Auftrag abgelegt.

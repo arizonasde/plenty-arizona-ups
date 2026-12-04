@@ -8,13 +8,22 @@ namespace ArizonaUps\Helpers;
  */
 class UpsRequestBuilder
 {
+    const EU = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT',
+        'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'];
+
+    public static function brauchtZoll(string $iso2): bool
+    {
+        return !in_array(strtoupper($iso2), self::EU, true);
+    }
+
     /**
      * @param array $cfg Absender und UPS-Einstellungen (Schlüssel wie in config.json)
      * @param array $empfaenger name, attention, street, additional, postalCode, town, countryIso2, phone, email, state
      * @param int $gewichtGramm
      * @param string $referenz Auftragsnummer
+     * @param array $positionen Zoll (nur Nicht-EU): [['beschreibung','menge','einzelpreis','zolltarif','herkunft']]
      */
-    public static function build(array $cfg, array $empfaenger, int $gewichtGramm, string $referenz): array
+    public static function build(array $cfg, array $empfaenger, int $gewichtGramm, string $referenz, array $positionen = []): array
     {
         $kg = max(0.1, round($gewichtGramm / 1000, 1));
         $zeilen = array_values(array_filter([
@@ -45,7 +54,7 @@ class UpsRequestBuilder
             $shipTo['EMailAddress'] = self::kurz($empfaenger['email'], 50);
         }
 
-        return [
+        $anfrage = [
             'ShipmentRequest' => [
                 'Request' => [
                     'RequestOption' => 'nonvalidate',
@@ -88,6 +97,45 @@ class UpsRequestBuilder
                 ],
             ],
         ];
+
+        if (self::brauchtZoll($empfaenger['countryIso2'])) {
+            if (!$positionen) {
+                throw new \Exception('Nicht-EU-Sendung ohne Zollpositionen');
+            }
+            $produkte = [];
+            foreach ($positionen as $pos) {
+                if (empty($pos['zolltarif']) || empty($pos['herkunft'])) {
+                    throw new \Exception('Zolltarifnummer oder Herkunftsland fehlt: ' . $pos['beschreibung']);
+                }
+                $produkte[] = [
+                    'Description' => self::kurz($pos['beschreibung'], 35),
+                    'Unit' => [
+                        'Number' => (string)$pos['menge'],
+                        'UnitOfMeasurement' => ['Code' => 'PCS'],
+                        'Value' => number_format((float)$pos['einzelpreis'], 2, '.', ''),
+                    ],
+                    'CommodityCode' => preg_replace('/[^0-9]/', '', (string)$pos['zolltarif']),
+                    'OriginCountryCode' => strtoupper($pos['herkunft']),
+                ];
+            }
+            $anfrage['ShipmentRequest']['Shipment']['ShipmentServiceOptions'] = [
+                'InternationalForms' => [
+                    'FormType' => '01',
+                    'InvoiceNumber' => self::kurz($referenz, 35),
+                    'InvoiceDate' => date('Ymd'),
+                    'ReasonForExport' => 'SALE',
+                    'CurrencyCode' => 'EUR',
+                    'Contacts' => ['SoldTo' => [
+                        'Name' => $shipTo['Name'],
+                        'AttentionName' => $shipTo['AttentionName'],
+                        'Phone' => $shipTo['Phone'],
+                        'Address' => $shipTo['Address'],
+                    ]],
+                    'Product' => $produkte,
+                ],
+            ];
+        }
+        return $anfrage;
     }
 
     /**
@@ -115,6 +163,10 @@ class UpsRequestBuilder
         }
         if (!$liste) {
             throw new \Exception('UPS-Antwort ohne Pakete');
+        }
+        $formular = $ergebnis['Form']['Image']['GraphicImage'] ?? '';
+        if ($formular !== '') {
+            $liste[0]['rechnungPdf'] = base64_decode($formular, true) ?: '';
         }
         return $liste;
     }

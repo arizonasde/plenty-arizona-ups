@@ -25,10 +25,10 @@ namespace {
     $ok = 0;
     foreach ($faelle as $f) {
         try {
-            $req = UpsRequestBuilder::build($c, $f['empfaenger'], $f['gewicht'], (string)$f['orderId']);
+            $req = UpsRequestBuilder::build($c, $f['empfaenger'], $f['gewicht'], (string)$f['orderId'], $f['positionen'] ?? []);
             $res = UpsRequestBuilder::parseResponse($ups->ship($req));
             $pdf = LabelPdf::fromPng($res[0]['png']);
-            file_put_contents($argv[2] . '/' . $f['orderId'] . '.pdf', $pdf);
+            file_put_contents($argv[2] . '/' . $f['orderId'] . '.pdf', $pdf); if (!empty($res[0]['rechnungPdf'])) { file_put_contents($argv[2] . '/' . $f['orderId'] . '_rechnung.pdf', $res[0]['rechnungPdf']); echo '  + Zollrechnung ' . strlen($res[0]['rechnungPdf']) . " Bytes\n"; }
             echo $f['orderId'] . ' ' . $f['empfaenger']['countryIso2'] . " OK " . $res[0]['trackingNumber'] . ' PDF ' . strlen($pdf) . "\n";
             $ok++;
         } catch (\Throwable $e) {
