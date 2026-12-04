@@ -1,0 +1,15 @@
+[
+  {"tab": "UPS", "key": "mode", "label": "Modus", "type": "dropdown", "possibleValues": {"0": "Test (wwwcie.ups.com, keine echten Sendungen)", "1": "Live (onlinetools.ups.com)"}, "default": "0"},
+  {"tab": "UPS", "key": "clientId", "label": "Client ID", "type": "text", "default": ""},
+  {"tab": "UPS", "key": "clientSecret", "label": "Client Secret", "type": "password", "default": ""},
+  {"tab": "UPS", "key": "accountNumber", "label": "UPS-Kundennummer", "type": "text", "default": "0B178D"},
+  {"tab": "UPS", "key": "serviceCode", "label": "UPS-Service (11 = Standard)", "type": "text", "default": "11"},
+  {"tab": "UPS", "key": "description", "label": "Warenbeschreibung", "type": "text", "default": "Bekleidung"},
+  {"tab": "Absender", "key": "senderName", "label": "Firma", "type": "text", "default": "ARIZONAS GmbH"},
+  {"tab": "Absender", "key": "senderAttention", "label": "Ansprechpartner", "type": "text", "default": "Versand"},
+  {"tab": "Absender", "key": "senderStreet", "label": "Straße und Hausnummer", "type": "text", "default": "Im Winkel 7"},
+  {"tab": "Absender", "key": "senderPostalCode", "label": "PLZ", "type": "text", "default": "67547"},
+  {"tab": "Absender", "key": "senderTown", "label": "Ort", "type": "text", "default": "Worms"},
+  {"tab": "Absender", "key": "senderCountry", "label": "Land (ISO2)", "type": "text", "default": "DE"},
+  {"tab": "Absender", "key": "senderPhone", "label": "Telefon", "type": "text", "default": "062415003701"}
+]

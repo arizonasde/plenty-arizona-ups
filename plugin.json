@@ -1,0 +1,18 @@
+{
+    "name": "ArizonaUps",
+    "marketplaceName": {"de": "ARIZONAS UPS-Versand", "en": "ARIZONAS UPS shipping"},
+    "description": "Eigenes UPS-Versand-Plugin (UPS REST API v2409) als Ersatz für das Heista-Plugin UpsRestApi",
+    "namespace": "ArizonaUps",
+    "author": "ARIZONAS GmbH",
+    "type": "shipping",
+    "isClosedSource": false,
+    "serviceProvider": "ArizonaUps\\Providers\\ArizonaUpsServiceProvider",
+    "version": "0.1.0",
+    "license": "proprietary",
+    "price": 0.00,
+    "shortDescription": {"de": "UPS-Labels und Storno über die UPS REST API", "en": "UPS labels and void via UPS REST API"},
+    "keywords": ["ups", "shipping"],
+    "email": "info@arizona-shopping.de",
+    "phone": "+49 6241 5003701",
+    "runOnBuild": ["ArizonaUps\\Migrations\\CreateShippingServiceProvider"]
+}

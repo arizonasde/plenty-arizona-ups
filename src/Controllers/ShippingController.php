@@ -1,0 +1,240 @@
+<?php
+
+namespace ArizonaUps\Controllers;
+
+use ArizonaUps\Configuration\PluginConfiguration;
+use ArizonaUps\Helpers\LabelPdf;
+use ArizonaUps\Helpers\UpsClient;
+use ArizonaUps\Helpers\UpsRequestBuilder;
+use Plenty\Modules\Order\Contracts\OrderRepositoryContract;
+use Plenty\Modules\Order\Shipping\Information\Contracts\ShippingInformationRepositoryContract;
+use Plenty\Modules\Order\Shipping\Package\Contracts\OrderShippingPackageRepositoryContract;
+use Plenty\Modules\Plugin\Storage\Contracts\StorageRepositoryContract;
+use Plenty\Plugin\ConfigRepository;
+use Plenty\Plugin\Controller;
+use Plenty\Plugin\Http\Request;
+use Plenty\Plugin\Log\Loggable;
+
+/**
+ * Versand-Center: "Versandaufträge anmelden" und "Versandaufträge stornieren" für UPS.
+ */
+class ShippingController extends Controller
+{
+    use Loggable;
+
+    private $orderRepository;
+    private $packageRepository;
+    private $shippingInformationRepository;
+    private $storageRepository;
+    private $config;
+    private $ergebnis = [];
+
+    public function __construct(
+        OrderRepositoryContract $orderRepository,
+        OrderShippingPackageRepositoryContract $packageRepository,
+        ShippingInformationRepositoryContract $shippingInformationRepository,
+        StorageRepositoryContract $storageRepository,
+        ConfigRepository $config
+    ) {
+        $this->orderRepository = $orderRepository;
+        $this->packageRepository = $packageRepository;
+        $this->shippingInformationRepository = $shippingInformationRepository;
+        $this->storageRepository = $storageRepository;
+        $this->config = $config;
+    }
+
+    /**
+     * @param Request $request
+     * @param array|int $orderIds
+     * @return array
+     */
+    public function registerShipments(Request $request, $orderIds)
+    {
+        $cfg = $this->einstellungen();
+        $ups = $this->client($cfg);
+
+        foreach ($this->offeneAuftraege($this->auftragsIds($request, $orderIds)) as $orderId) {
+            try {
+                $order = $this->orderRepository->findOrderById($orderId);
+                $empfaenger = $this->empfaenger($order->deliveryAddress);
+                $pakete = $this->packageRepository->listOrderShippingPackages($orderId);
+                if (!count($pakete)) {
+                    throw new \Exception('Auftrag hat kein Paket');
+                }
+
+                $sendungen = [];
+                foreach ($pakete as $paket) {
+                    $anfrage = UpsRequestBuilder::build($cfg, $empfaenger, (int)$paket->weight, (string)$orderId);
+                    $antwort = UpsRequestBuilder::parseResponse($ups->ship($anfrage));
+                    $nr = $antwort[0]['trackingNumber'];
+                    $pdf = LabelPdf::fromPng($antwort[0]['png']);
+                    $datei = $this->storageRepository->uploadObject(
+                        PluginConfiguration::PLUGIN_NAME,
+                        'labels/' . date('Y-m-d') . '/' . $orderId . '_' . $nr . '.pdf',
+                        $pdf
+                    );
+                    $this->packageRepository->updateOrderShippingPackage(
+                        $paket->id,
+                        ['packageNumber' => $nr, 'label' => $datei->key]
+                    );
+                    $sendungen[] = ['labelUrl' => $datei->key, 'shipmentNumber' => $nr];
+                }
+
+                $this->shippingInformationRepository->saveShippingInformation([
+                    'orderId' => $orderId,
+                    'transactionId' => implode(',', array_column($sendungen, 'shipmentNumber')),
+                    'shippingServiceProvider' => PluginConfiguration::PLUGIN_NAME,
+                    'shippingStatus' => 'registered',
+                    'shippingCosts' => 0.00,
+                    'additionalData' => $sendungen,
+                    'registrationAt' => date(\DateTime::W3C),
+                    'shipmentAt' => date(\DateTime::W3C),
+                ]);
+
+                $this->ergebnis[$orderId] = [
+                    'success' => true,
+                    'message' => 'UPS ' . ($cfg['live'] ? '' : 'TEST ') . implode(', ', array_column($sendungen, 'shipmentNumber')),
+                    'newPackagenumber' => false,
+                    'packages' => $sendungen,
+                ];
+            } catch (\Throwable $e) {
+                $this->getLogger(__METHOD__)->error('ArizonaUps::Log.registerFailed', ['orderId' => $orderId, 'fehler' => $e->getMessage()]);
+                $this->ergebnis[$orderId] = [
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                    'newPackagenumber' => false,
+                    'packages' => [],
+                ];
+            }
+        }
+
+        return $this->ergebnis;
+    }
+
+    /**
+     * @param Request $request
+     * @param array|int $orderIds
+     * @return array
+     */
+    public function deleteShipments(Request $request, $orderIds)
+    {
+        $ups = $this->client($this->einstellungen());
+
+        foreach ($this->auftragsIds($request, $orderIds) as $orderId) {
+            try {
+                $info = $this->shippingInformationRepository->getShippingInformationByOrderId($orderId);
+                $nummern = [];
+                foreach ((array)($info->additionalData ?? []) as $daten) {
+                    if (!empty($daten['shipmentNumber'])) {
+                        $nummern[] = $daten['shipmentNumber'];
+                    }
+                }
+                foreach ($nummern as $nr) {
+                    if (!$ups->void($nr)) {
+                        throw new \Exception('UPS hat die Stornierung von ' . $nr . ' nicht bestätigt');
+                    }
+                }
+                $this->shippingInformationRepository->resetShippingInformation($orderId);
+                $this->ergebnis[$orderId] = [
+                    'success' => true,
+                    'message' => 'UPS storniert: ' . implode(', ', $nummern),
+                    'newPackagenumber' => false,
+                    'packages' => null,
+                ];
+            } catch (\Throwable $e) {
+                $this->getLogger(__METHOD__)->error('ArizonaUps::Log.deleteFailed', ['orderId' => $orderId, 'fehler' => $e->getMessage()]);
+                $this->ergebnis[$orderId] = [
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                    'newPackagenumber' => false,
+                    'packages' => null,
+                ];
+            }
+        }
+
+        return $this->ergebnis;
+    }
+
+    private function einstellungen(): array
+    {
+        $p = PluginConfiguration::PLUGIN_NAME . '.';
+        $get = function ($key, $default = '') use ($p) {
+            return trim((string)$this->config->get($p . $key, $default));
+        };
+        return [
+            'live' => $get('mode', '0') === '1',
+            'clientId' => $get('clientId'),
+            'clientSecret' => $get('clientSecret'),
+            'accountNumber' => $get('accountNumber', '0B178D'),
+            'serviceCode' => $get('serviceCode', '11'),
+            'description' => $get('description', 'Bekleidung'),
+            'senderName' => $get('senderName', 'ARIZONAS GmbH'),
+            'senderAttention' => $get('senderAttention', 'Versand'),
+            'senderStreet' => $get('senderStreet', 'Im Winkel 7'),
+            'senderPostalCode' => $get('senderPostalCode', '67547'),
+            'senderTown' => $get('senderTown', 'Worms'),
+            'senderCountry' => $get('senderCountry', 'DE'),
+            'senderPhone' => $get('senderPhone', '062415003701'),
+        ];
+    }
+
+    private function client(array $cfg): UpsClient
+    {
+        return pluginApp(UpsClient::class, [$cfg['live'], $cfg['clientId'], $cfg['clientSecret'], $cfg['accountNumber']]);
+    }
+
+    private function empfaenger($adresse): array
+    {
+        if (!$adresse) {
+            throw new \Exception('Auftrag hat keine Lieferadresse');
+        }
+        $person = trim($adresse->firstName . ' ' . $adresse->lastName);
+        $firma = trim((string)$adresse->companyName);
+        $iso = $adresse->country ? $adresse->country->isoCode2 : '';
+        if ($iso === '') {
+            throw new \Exception('Lieferland ohne ISO-Code');
+        }
+        return [
+            'name' => $firma !== '' ? $firma : $person,
+            'attention' => $person,
+            'street' => trim($adresse->street . ' ' . $adresse->houseNumber),
+            'additional' => (string)$adresse->additional,
+            'postalCode' => (string)$adresse->postalCode,
+            'town' => (string)$adresse->town,
+            'countryIso2' => $iso,
+            'state' => $adresse->state ? (string)$adresse->state->isoCode : '',
+            'phone' => (string)$adresse->phone,
+            'email' => (string)$adresse->email,
+        ];
+    }
+
+    private function auftragsIds(Request $request, $orderIds): array
+    {
+        if (is_numeric($orderIds)) {
+            return [(int)$orderIds];
+        }
+        if (!is_array($orderIds)) {
+            $orderIds = $request->get('orderIds');
+        }
+        return is_array($orderIds) ? $orderIds : [];
+    }
+
+    private function offeneAuftraege(array $orderIds): array
+    {
+        $offen = [];
+        foreach ($orderIds as $orderId) {
+            $info = $this->shippingInformationRepository->getShippingInformationByOrderId($orderId);
+            if ($info->shippingStatus == null || $info->shippingStatus == 'open') {
+                $offen[] = $orderId;
+            } else {
+                $this->ergebnis[$orderId] = [
+                    'success' => false,
+                    'message' => 'Bereits angemeldet (' . $info->shippingStatus . ') – erst stornieren',
+                    'newPackagenumber' => false,
+                    'packages' => [],
+                ];
+            }
+        }
+        return $offen;
+    }
+}
