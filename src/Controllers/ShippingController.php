@@ -52,6 +52,28 @@ class ShippingController extends Controller
      * @param array|int $orderIds
      * @return array
      */
+    /**
+     * Liefert die gespeicherten Label-PDFs der Aufträge (Download/Druck im Versand-Center).
+     */
+    public function getLabels(Request $request, $orderIds)
+    {
+        $labels = [];
+        foreach ($this->auftragsIds($request, $orderIds) as $orderId) {
+            foreach ($this->packageRepository->listOrderShippingPackages($orderId) as $paket) {
+                $pfad = (string)$paket->labelPath;
+                if ($pfad === '') {
+                    continue;
+                }
+                $praefix = PluginConfiguration::PLUGIN_NAME . '/';
+                $schluessel = strpos($pfad, $praefix) === 0 ? substr($pfad, strlen($praefix)) : $pfad;
+                if ($this->storageRepository->doesObjectExist(PluginConfiguration::PLUGIN_NAME, $schluessel)) {
+                    $labels[] = $this->storageRepository->getObject(PluginConfiguration::PLUGIN_NAME, $schluessel)->body;
+                }
+            }
+        }
+        return $labels;
+    }
+
     public function registerShipments(Request $request, $orderIds)
     {
         $cfg = $this->einstellungen();
@@ -270,7 +292,7 @@ class ShippingController extends Controller
                         $felder[] = $k . '=' . (is_array($w) ? 'array' : (string)$w);
                     }
                 }
-                throw new \Exception('[v4] Zolldaten fehlen bei Variante ' . (int)$pos->itemVariationId
+                throw new \Exception('Zolldaten fehlen bei Variante ' . (int)$pos->itemVariationId
                     . ' {' . implode(',', $felder) . '}'
                     . ' (Tarif: ' . ($tarif === '' ? 'leer' : $tarif) . ', Herkunft-ID ' . $landId
                     . ' → ' . ($herkunft === '' ? 'leer' : $herkunft) . ')');

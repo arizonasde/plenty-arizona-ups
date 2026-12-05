@@ -20,6 +20,7 @@ class ArizonaUpsServiceProvider extends ServiceProvider
             [
                 'ArizonaUps\\Controllers\\ShippingController@registerShipments',
                 'ArizonaUps\\Controllers\\ShippingController@deleteShipments',
+                'ArizonaUps\\Controllers\\ShippingController@getLabels',
             ]
         );
     }
