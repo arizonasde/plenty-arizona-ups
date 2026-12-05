@@ -267,7 +267,7 @@ class ShippingController extends Controller
                 $felder = [];
                 foreach ($variation->toArray() as $k => $w) {
                     if (stripos((string)$k, 'custom') !== false || stripos((string)$k, 'tarif') !== false) {
-                        $felder[] = $k . '=' . (is_scalar($w) ? (string)$w : gettype($w));
+                        $felder[] = $k . '=' . (is_array($w) ? 'array' : (string)$w);
                     }
                 }
                 throw new \Exception('[v4] Zolldaten fehlen bei Variante ' . (int)$pos->itemVariationId
