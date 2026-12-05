@@ -264,7 +264,14 @@ class ShippingController extends Controller
                 }
             }
             if ($tarif === '' || $herkunft === '') {
-                throw new \Exception('Zolldaten fehlen bei Variante ' . (int)$pos->itemVariationId
+                $felder = [];
+                foreach ($variation->toArray() as $k => $w) {
+                    if (stripos((string)$k, 'custom') !== false || stripos((string)$k, 'tarif') !== false) {
+                        $felder[] = $k . '=' . (is_scalar($w) ? (string)$w : gettype($w));
+                    }
+                }
+                throw new \Exception('[v4] Zolldaten fehlen bei Variante ' . (int)$pos->itemVariationId
+                    . ' {' . implode(',', $felder) . '}'
                     . ' (Tarif: ' . ($tarif === '' ? 'leer' : $tarif) . ', Herkunft-ID ' . $landId
                     . ' → ' . ($herkunft === '' ? 'leer' : $herkunft) . ')');
             }
