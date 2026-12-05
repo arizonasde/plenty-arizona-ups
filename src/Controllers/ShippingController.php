@@ -240,6 +240,18 @@ class ShippingController extends Controller
             $item = $artikel->show((int)$variation->itemId, ['producingCountryId', 'customsTariffNumber']);
             $tarif = trim((string)$variation->customsTariffNumber);
             if ($tarif === '') {
+                $daten = $variation->toArray();
+                $tarif = trim((string)($daten['customsTariffNumber'] ?? $daten['customs_tariff_number'] ?? ''));
+            }
+            if ($tarif === '') {
+                $voll = $variationen->show((int)$pos->itemVariationId, [], 'de');
+                $tarif = trim((string)$voll->customsTariffNumber);
+                if ($tarif === '') {
+                    $daten = $voll->toArray();
+                    $tarif = trim((string)($daten['customsTariffNumber'] ?? $daten['customs_tariff_number'] ?? ''));
+                }
+            }
+            if ($tarif === '') {
                 $tarif = trim((string)$item->customsTariffNumber);
             }
             $landId = (int)$item->producingCountryId;
