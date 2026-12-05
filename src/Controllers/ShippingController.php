@@ -242,9 +242,20 @@ class ShippingController extends Controller
             if ($tarif === '') {
                 $tarif = trim((string)$item->customsTariffNumber);
             }
-            $herkunft = (int)$item->producingCountryId > 0
-                ? $laender->findIsoCode((int)$item->producingCountryId, 'iso_code_2')
-                : '';
+            $landId = (int)$item->producingCountryId;
+            $herkunft = '';
+            if ($landId > 0) {
+                $herkunft = (string)$laender->findIsoCode($landId, 'iso_code_2');
+                if ($herkunft === '') {
+                    $land = $laender->getCountryById($landId);
+                    $herkunft = $land ? (string)$land->isoCode2 : '';
+                }
+            }
+            if ($tarif === '' || $herkunft === '') {
+                throw new \Exception('Zolldaten fehlen bei Variante ' . (int)$pos->itemVariationId
+                    . ' (Tarif: ' . ($tarif === '' ? 'leer' : $tarif) . ', Herkunft-ID ' . $landId
+                    . ' → ' . ($herkunft === '' ? 'leer' : $herkunft) . ')');
+            }
             $preis = 0.0;
             foreach ($pos->amounts as $betrag) {
                 $preis = (float)$betrag->priceGross;
